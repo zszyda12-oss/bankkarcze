@@ -42,12 +42,24 @@ canvas{width:100%;height:auto}
     <button id="drukuj">Drukuj do skarbca</button>
     <h2>Obywatele</h2>
     <ul id="konta"></ul>
+    <h2>Wnioski o kredyt</h2>
+    <div id="wnioski"></div>
+    <button id="odsetki">Dolicz 5% odsetek od oszczędności</button>
   </div>
 
   <h2>Przelew</h2>
   <select id="do" aria-label="Do kogo"></select>
   <input id="kwota" type="number" min="1" placeholder="Kwota">
   <button id="wyslij">Wyślij</button>
+  <div id="moje">
+    <h2>Oszczędności: <span id="oszcz"></span> KCZ</h2>
+    <input id="kwotaoszcz" type="number" min="1" placeholder="Kwota">
+    <button id="wplac">Wpłać</button><button id="wyplac">Wypłać</button>
+    <h2>Kredyt</h2>
+    <p id="stankredytu"></p>
+    <input id="kwotakredyt" type="number" min="1" placeholder="Kwota">
+    <button id="wniosek">Poproś o kredyt</button><button id="splac">Spłać</button>
+  </div>
   <h2>Moja karta debetowa</h2>
   <button id="wyrob">Wyrób kartę</button>
   <div id="mojakarta" hidden>
@@ -103,12 +115,27 @@ function pokaz(w){
   $('prezydent').hidden = $('banknoty').hidden = !w.prezydent;
   $('tytul').textContent = w.prezydent ? 'Panel prezydenta' : `${w.nazwa}: ${w.saldo} KCZ`;
   $('skarbiec').textContent = w.saldo;
-  lista($('konta'), w.osoby.map(o => `${o.nazwa}: ${o.saldo} KCZ`));
+  lista($('konta'), w.osoby.map(o => `${o.nazwa}: ${o.saldo} KCZ` + (o.dlug ? `, dług ${o.dlug} KCZ` : '')));
   lista($('historia'), w.historia.map(h => `${h.od} → ${h.do_kogo}: ${h.ile} KCZ`));
   $('wyrob').hidden = !!w.karta;
   $('mojakarta').hidden = !w.karta;
   $('blokuj').textContent = w.zablokowana ? 'Odblokuj kartę' : 'Zablokuj kartę';
   if(w.karta) rysujKarte(w);
+  $('moje').hidden = w.prezydent;
+  $('oszcz').textContent = w.oszcz;
+  $('stankredytu').textContent = w.dlug ? `Do spłaty: ${w.dlug} KCZ`
+    : w.wniosek ? `Czekasz na decyzję prezydenta (${w.wniosek} KCZ).`
+    : 'Do 1000 KCZ, do spłaty 10% więcej.';
+  $('wnioski').replaceChildren(...w.osoby.filter(o => o.wniosek > 0).map(o => {
+    const p = document.createElement('p');
+    p.append(`${o.nazwa}: ${o.wniosek} KCZ `);
+    for(const [napis,tak] of [['Zgoda',true],['Odmów',false]]){
+      const b = document.createElement('button'); b.textContent = napis;
+      b.onclick = () => akcja('decyzja', {nazwa:o.nazwa, tak}, 'Zapisano decyzję.');
+      p.append(b);
+    }
+    return p;
+  }));
   const wybrany = $('do').value;
   $('do').replaceChildren(...w.osoby.map(o => new Option(o.nazwa)));
   if(w.osoby.some(o => o.nazwa === wybrany)) $('do').value = wybrany;
@@ -150,6 +177,11 @@ $('pobierzkarte').onclick = () => {
   const a = document.createElement('a');
   a.download = 'karta-kz.png'; a.href = $('karta').toDataURL('image/png'); a.click();
 };
+for(const id of ['wplac','wyplac'])
+  $(id).onclick = () => akcja(id, {ile:$('kwotaoszcz').value}, 'Gotowe.');
+$('wniosek').onclick = () => akcja('wniosek', {ile:$('kwotakredyt').value}, 'Wniosek wysłany.');
+$('splac').onclick = () => akcja('splac', {ile:$('kwotakredyt').value}, 'Spłacono.');
+$('odsetki').onclick = () => akcja('odsetki', {}, 'Doliczono odsetki.');
 setInterval(() => bank(), 15000);
 
 const ctx = $('c').getContext('2d');
