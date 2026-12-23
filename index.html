@@ -48,6 +48,19 @@ canvas{width:100%;height:auto}
   <select id="do" aria-label="Do kogo"></select>
   <input id="kwota" type="number" min="1" placeholder="Kwota">
   <button id="wyslij">Wyślij</button>
+  <h2>Moja karta debetowa</h2>
+  <button id="wyrob">Wyrób kartę</button>
+  <div id="mojakarta" hidden>
+    <canvas id="karta" width="856" height="540" style="max-width:420px"></canvas><br>
+    <button id="blokuj"></button>
+    <button id="pobierzkarte">Pobierz kartę PNG</button>
+  </div>
+  <h2>Terminal płatniczy</h2>
+  <p>Jesteś sprzedawcą: klient podaje numer karty i wpisuje swój PIN.</p>
+  <input id="nrkarty" placeholder="KZ-0000-0000-0000" maxlength="17">
+  <input id="pinkarty" type="password" inputmode="numeric" maxlength="8" placeholder="PIN klienta">
+  <input id="cena" type="number" min="1" placeholder="Cena w KCZ">
+  <button id="zaplac">Zapłać kartą</button>
   <h2>Historia</h2>
   <ul id="historia"></ul>
 
@@ -92,9 +105,26 @@ function pokaz(w){
   $('skarbiec').textContent = w.saldo;
   lista($('konta'), w.osoby.map(o => `${o.nazwa}: ${o.saldo} KCZ`));
   lista($('historia'), w.historia.map(h => `${h.od} → ${h.do_kogo}: ${h.ile} KCZ`));
+  $('wyrob').hidden = !!w.karta;
+  $('mojakarta').hidden = !w.karta;
+  $('blokuj').textContent = w.zablokowana ? 'Odblokuj kartę' : 'Zablokuj kartę';
+  if(w.karta) rysujKarte(w);
   const wybrany = $('do').value;
   $('do').replaceChildren(...w.osoby.map(o => new Option(o.nazwa)));
   if(w.osoby.some(o => o.nazwa === wybrany)) $('do').value = wybrany;
+}
+function rysujKarte(w){
+  const c = $('karta').getContext('2d');
+  const g = c.createLinearGradient(0,0,856,540);
+  g.addColorStop(0, w.zablokowana ? '#555' : '#1f5138');
+  g.addColorStop(1, w.zablokowana ? '#888' : '#3d8b62');
+  c.fillStyle = g; c.fillRect(0,0,856,540);
+  c.fillStyle = '#e2b53e'; c.fillRect(60,170,110,80);
+  c.fillStyle = '#fff';
+  c.font = 'bold 40px Georgia'; c.fillText('Bank Karczewic',60,90);
+  c.font = '28px system-ui'; c.fillText(w.zablokowana ? 'ZABLOKOWANA' : 'DEBETOWA',600,90);
+  c.font = 'bold 52px monospace'; c.fillText(w.karta,60,370);
+  c.font = '34px system-ui'; c.fillText(w.nazwa.toUpperCase(),60,470);
 }
 async function akcja(nazwa, dane, sukces){
   komunikat('Chwila…');
@@ -110,6 +140,16 @@ $('wyloguj').onclick = () => location.reload();
 $('zaloz').onclick = () => akcja('obywatel', {nazwa:$('nazwa').value, pin:$('nowypin').value}, 'Zapisano obywatela.');
 $('drukuj').onclick = () => akcja('drukuj', {ile:$('ile').value}, 'Wydrukowano.');
 $('wyslij').onclick = () => akcja('przelew', {do:$('do').value, ile:$('kwota').value}, 'Przelew wykonany.');
+$('wyrob').onclick = () => akcja('karta', {}, 'Karta gotowa.');
+$('blokuj').onclick = () => akcja('blokuj', {}, 'Zmieniono stan karty.');
+$('zaplac').onclick = () => {
+  akcja('platnosc', {karta:$('nrkarty').value, pin:$('pinkarty').value, ile:$('cena').value}, 'Zapłacono.');
+  $('pinkarty').value = '';
+};
+$('pobierzkarte').onclick = () => {
+  const a = document.createElement('a');
+  a.download = 'karta-kz.png'; a.href = $('karta').toDataURL('image/png'); a.click();
+};
 setInterval(() => bank(), 15000);
 
 const ctx = $('c').getContext('2d');
