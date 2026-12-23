@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bank Karczewic Zachodnich</title>
+<style>
+:root{color-scheme:light dark}
+body{font-family:system-ui,sans-serif;max-width:760px;margin:0 auto;padding:20px}
+h1,h2{font-family:Georgia,serif}
+input,select,button{font:inherit;padding:8px;margin:0 6px 8px 0}
+button{cursor:pointer}
+li{margin-bottom:4px}
+canvas{width:100%;height:auto}
+#info{min-height:1.4em;font-weight:bold}
+</style>
+</head>
+<body>
+<h1>Narodowy Bank Karczewic Zachodnich</h1>
+<p>Waluta: <b>karcz (KCZ)</b></p>
+<p id="info" role="status"></p>
+
+<div id="logowanie">
+  <h2>Logowanie</h2>
+  <input id="kto" placeholder="Nazwa (np. Prezydent)" maxlength="30">
+  <input id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN">
+  <button id="zaloguj">Zaloguj</button>
+</div>
+
+<div id="panel" hidden>
+  <h2 id="tytul"></h2>
+  <button id="wyloguj">Wyloguj</button>
+
+  <div id="prezydent">
+    <h2>Nowy obywatel</h2>
+    <input id="nazwa" placeholder="Imię i nazwisko" maxlength="30">
+    <input id="nowypin" placeholder="PIN obywatela (4–8 cyfr)" maxlength="8">
+    <button id="zaloz">Dodaj / zmień PIN</button>
+    <h2>Drukowanie pieniędzy</h2>
+    <p>Skarbiec: <b id="skarbiec"></b> KCZ</p>
+    <input id="ile" type="number" min="1" placeholder="Ile wydrukować">
+    <button id="drukuj">Drukuj do skarbca</button>
+    <h2>Obywatele</h2>
+    <ul id="konta"></ul>
+  </div>
+
+  <h2>Przelew</h2>
+  <select id="do" aria-label="Do kogo"></select>
+  <input id="kwota" type="number" min="1" placeholder="Kwota">
+  <button id="wyslij">Wyślij</button>
+  <h2>Historia</h2>
+  <ul id="historia"></ul>
+
+  <div id="banknoty">
+    <h2>Banknoty</h2>
+    <select id="nominal" aria-label="Nominał"><option>10</option><option>20</option><option>50</option><option>100</option><option>500</option></select>
+    <button id="pobierz">Pobierz PNG</button>
+    <canvas id="c" width="900" height="420"></canvas>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const URL_BAZY = 'https://qvulignqokeqtcbqouam.supabase.co/rest/v1/rpc/bank';
+const KLUCZ = 'sb_publishable_ZFiM0L0JlPTTcqZTHBDPEA_OF7ugJ-7';
+let ja = null; // {nazwa, pin} tylko w pamięci karty
+const komunikat = t => $('info').textContent = t;
+
+async function bank(akcja='stan', dane={}, kto=ja){
+  if(!kto) return false;
+  try {
+    const odp = await fetch(URL_BAZY, {method:'POST',
+      headers:{apikey:KLUCZ, 'Content-Type':'application/json'},
+      body:JSON.stringify({p_nazwa:kto.nazwa, p_pin:kto.pin, p_akcja:akcja, p_dane:dane})});
+    const w = await odp.json();
+    if(!odp.ok) throw new Error(w.message);
+    if(w.blad){ komunikat(w.blad); return false; }
+    ja = kto; pokaz(w); return true;
+  } catch(e) {
+    komunikat('Błąd połączenia z bazą: ' + e.message); return false;
+  }
+}
+function lista(el, teksty){
+  el.replaceChildren(...teksty.map(t => {
+    const li = document.createElement('li'); li.textContent = t; return li;
+  }));
+}
+function pokaz(w){
+  $('logowanie').hidden = true; $('panel').hidden = false;
+  $('prezydent').hidden = $('banknoty').hidden = !w.prezydent;
+  $('tytul').textContent = w.prezydent ? 'Panel prezydenta' : `${w.nazwa}: ${w.saldo} KCZ`;
+  $('skarbiec').textContent = w.saldo;
+  lista($('konta'), w.osoby.map(o => `${o.nazwa}: ${o.saldo} KCZ`));
+  lista($('historia'), w.historia.map(h => `${h.od} → ${h.do_kogo}: ${h.ile} KCZ`));
+  const wybrany = $('do').value;
+  $('do').replaceChildren(...w.osoby.map(o => new Option(o.nazwa)));
+  if(w.osoby.some(o => o.nazwa === wybrany)) $('do').value = wybrany;
+}
+async function akcja(nazwa, dane, sukces){
+  komunikat('Chwila…');
+  if(await bank(nazwa, dane)) komunikat(sukces);
+}
+$('zaloguj').onclick = async () => {
+  komunikat('Logowanie…');
+  if(await bank('stan', {}, {nazwa:$('kto').value, pin:$('pin').value})){
+    $('pin').value = ''; komunikat('');
+  }
+};
+$('wyloguj').onclick = () => location.reload();
+$('zaloz').onclick = () => akcja('obywatel', {nazwa:$('nazwa').value, pin:$('nowypin').value}, 'Zapisano obywatela.');
+$('drukuj').onclick = () => akcja('drukuj', {ile:$('ile').value}, 'Wydrukowano.');
+$('wyslij').onclick = () => akcja('przelew', {do:$('do').value, ile:$('kwota').value}, 'Przelew wykonany.');
+setInterval(() => bank(), 15000);
+
+const ctx = $('c').getContext('2d');
+const kolory = {10:'#2f6b4f',20:'#7a3f73',50:'#2d5f8a',100:'#a0572b',500:'#5a4a9c'};
+function tekst(t,x,y,font,kolor){
+  ctx.font = font; ctx.fillStyle = kolor; ctx.fillText(t,x,y);
+}
+function banknot(){
+  const n = $('nominal').value, k = kolory[n];
+  ctx.fillStyle = '#f2eedc'; ctx.fillRect(0,0,900,420);
+  ctx.strokeStyle = k; ctx.lineWidth = 1;
+  for(let r=20;r<190;r+=9){
+    ctx.beginPath(); ctx.ellipse(640,215,r,r*.75,r/60,0,Math.PI*2); ctx.stroke();
+  }
+  ctx.lineWidth = 14; ctx.strokeRect(14,14,872,392);
+  tekst('KARCZEWICE ZACHODNIE',45,75,'bold 38px Georgia',k);
+  tekst(n,45,260,'bold 170px Georgia',k);
+  tekst('KARCZY',52,315,'bold 40px Georgia',k);
+  tekst('Narodowy Bank Karczewic Zachodnich',45,375,'22px system-ui',k);
+  ctx.fillStyle = '#f2eedc';
+  ctx.beginPath(); ctx.arc(640,215,75,0,Math.PI*2); ctx.fill();
+  tekst('KZ',588,240,'bold 72px Georgia',k);
+}
+$('nominal').onchange = banknot;
+$('pobierz').onclick = () => {
+  const a = document.createElement('a');
+  a.download = `karcz-${$('nominal').value}.png`;
+  a.href = $('c').toDataURL('image/png');
+  a.click();
+};
+banknot();
+</script>
+</body>
+</html>
