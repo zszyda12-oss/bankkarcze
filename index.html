@@ -37,15 +37,12 @@ canvas{width:100%;height:auto}
     <input id="nazwa" placeholder="Imię i nazwisko" maxlength="30">
     <input id="nowypin" placeholder="PIN obywatela (4–8 cyfr)" maxlength="8">
     <button id="zaloz">Dodaj / zmień PIN</button>
-
     <h2>Drukowanie pieniędzy</h2>
     <p>Skarbiec: <b id="skarbiec"></b> KCZ</p>
     <input id="ile" type="number" min="1" placeholder="Ile wydrukować">
     <button id="drukuj">Drukuj do skarbca</button>
-
     <h2>Obywatele</h2>
     <ul id="konta"></ul>
-
     <h2>Wnioski o kredyt</h2>
     <div id="wnioski"></div>
     <button id="odsetki">Dolicz 5% odsetek od oszczędności</button>
@@ -55,20 +52,15 @@ canvas{width:100%;height:auto}
   <select id="do" aria-label="Do kogo"></select>
   <input id="kwota" type="number" min="1" placeholder="Kwota">
   <button id="wyslij">Wyślij</button>
-
   <div id="moje">
     <h2>Oszczędności: <span id="oszcz"></span> KCZ</h2>
     <input id="kwotaoszcz" type="number" min="1" placeholder="Kwota">
-    <button id="wplac">Wpłać</button>
-    <button id="wyplac">Wypłać</button>
-
+    <button id="wplac">Wpłać</button><button id="wyplac">Wypłać</button>
     <h2>Kredyt</h2>
     <p id="stankredytu"></p>
     <input id="kwotakredyt" type="number" min="1" placeholder="Kwota">
-    <button id="wniosek">Poproś o kredyt</button>
-    <button id="splac">Spłać</button>
+    <button id="wniosek">Poproś o kredyt</button><button id="splac">Spłać</button>
   </div>
-
   <h2>Moja karta debetowa</h2>
   <button id="wyrob">Wyrób kartę</button>
   <div id="mojakarta" hidden>
@@ -76,343 +68,206 @@ canvas{width:100%;height:auto}
     <button id="blokuj"></button>
     <button id="pobierzkarte">Pobierz kartę PNG</button>
   </div>
-
   <h2>Terminal płatniczy</h2>
   <p>Jesteś sprzedawcą: klient podaje numer karty i wpisuje swój PIN.</p>
   <input id="nrkarty" placeholder="KZ-0000-0000-0000" maxlength="17">
   <input id="pinkarty" type="password" inputmode="numeric" maxlength="8" placeholder="PIN klienta">
   <input id="cena" type="number" min="1" placeholder="Cena w KCZ">
   <button id="zaplac">Zapłać kartą</button>
-
   <h2>Historia</h2>
   <ul id="historia"></ul>
 
   <div id="banknoty">
     <h2>Banknoty</h2>
-    <select id="nominal" aria-label="Nominał">
-      <option>10</option>
-      <option>20</option>
-      <option>50</option>
-      <option>100</option>
-      <option>500</option>
-    </select>
+    <select id="nominal" aria-label="Nominał"><option>10</option><option>20</option><option>50</option><option>100</option><option>500</option></select>
     <button id="pobierz">Pobierz PNG</button>
     <canvas id="c" width="900" height="420"></canvas>
   </div>
-
   <hr>
   <h2>Urząd Budowlany</h2>
-  <iframe
-    class="urzad-ramka"
-    src="urzad.html"
-    title="Urząd Budowlany Karczewic Zachodnich">
-  </iframe>
+  <iframe class="urzad-ramka" src="urzad.html" title="Urząd Budowlany Karczewic Zachodnich"></iframe>
 </div>
+
+<script>
+// Paragony dla płacącego: podsłuchuje odpowiedzi banku i nie zmienia reszty strony
+(() => {
+  const oryginal = window.fetch;
+  const sekcja = document.createElement('div');
+
+  function paragon(h){
+    const c = document.createElement('canvas');
+    c.width = 500; c.height = 600;
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff'; x.fillRect(0,0,500,600);
+    x.fillStyle = '#111'; x.textAlign = 'center';
+    const linia = (t,y,font='24px monospace') => { x.font = font; x.fillText(t,250,y,460); };
+    linia('BANK KARCZEWIC', 60, 'bold 34px monospace');
+    linia('PARAGON NR ' + h.id, 110);
+    linia('--------------------------------', 145);
+    linia(h.kiedy ? new Date(h.kiedy).toLocaleString('pl-PL') : 'brak daty', 190);
+    linia('Płacący: ' + h.od, 250);
+    linia('Odbiorca: ' + h.do_kogo, 295);
+    linia('--------------------------------', 345);
+    linia('SUMA: ' + h.ile + ' KCZ', 410, 'bold 44px monospace');
+    linia('--------------------------------', 460);
+    linia('Dziękujemy!', 520);
+    const a = document.createElement('a');
+    a.download = 'paragon-' + h.id + '.png';
+    a.href = c.toDataURL('image/png');
+    a.click();
+  }
+
+  function pokaz(w){
+    const tytul = document.createElement('h2');
+    tytul.textContent = 'Moje paragony';
+    const przyciski = w.historia.filter(h => h.od === w.nazwa).map(h => {
+      const b = document.createElement('button');
+      b.textContent = `Nr ${h.id}: ${h.ile} KCZ dla ${h.do_kogo}`;
+      b.style.display = 'block';
+      b.onclick = () => paragon(h);
+      return b;
+    });
+    sekcja.replaceChildren(tytul, ...(przyciski.length ? przyciski : ['Brak płatności.']));
+    (document.getElementById('panel') || document.body).append(sekcja);
+  }
+
+  window.fetch = async (...args) => {
+    const odp = await oryginal.apply(window, args);
+    if(String(args[0]).includes('/rpc/'))
+      odp.clone().json().then(w => { if(w && w.historia && w.nazwa) pokaz(w); }).catch(() => {});
+    return odp;
+  };
+})();
+</script>
 
 <script>
 const $ = id => document.getElementById(id);
 const URL_BAZY = 'https://qvulignqokeqtcbqouam.supabase.co/rest/v1/rpc/bank';
 const KLUCZ = 'sb_publishable_ZFiM0L0JlPTTcqZTHBDPEA_OF7ugJ-7';
-let ja = null;
-
+let ja = null; // {nazwa, pin} tylko w pamięci karty
 const komunikat = t => $('info').textContent = t;
 
 async function bank(akcja='stan', dane={}, kto=ja){
   if(!kto) return false;
-
   try {
-    const odp = await fetch(URL_BAZY, {
-      method:'POST',
-      headers:{
-        apikey:KLUCZ,
-        'Content-Type':'application/json'
-      },
-      body:JSON.stringify({
-        p_nazwa:kto.nazwa,
-        p_pin:kto.pin,
-        p_akcja:akcja,
-        p_dane:dane
-      })
-    });
-
+    const odp = await fetch(URL_BAZY, {method:'POST',
+      headers:{apikey:KLUCZ, 'Content-Type':'application/json'},
+      body:JSON.stringify({p_nazwa:kto.nazwa, p_pin:kto.pin, p_akcja:akcja, p_dane:dane})});
     const w = await odp.json();
     if(!odp.ok) throw new Error(w.message);
-    if(w.blad){
-      komunikat(w.blad);
-      return false;
-    }
-
-    ja = kto;
-    pokaz(w);
-    return true;
+    if(w.blad){ komunikat(w.blad); return false; }
+    ja = kto; pokaz(w); return true;
   } catch(e) {
-    komunikat('Błąd połączenia z bazą: ' + e.message);
-    return false;
+    komunikat('Błąd połączenia z bazą: ' + e.message); return false;
   }
 }
-
 function lista(el, teksty){
   el.replaceChildren(...teksty.map(t => {
-    const li = document.createElement('li');
-    li.textContent = t;
-    return li;
+    const li = document.createElement('li'); li.textContent = t; return li;
   }));
 }
-
 function pokaz(w){
-  $('logowanie').hidden = true;
-  $('panel').hidden = false;
+  $('logowanie').hidden = true; $('panel').hidden = false;
   $('prezydent').hidden = $('banknoty').hidden = !w.prezydent;
-  $('tytul').textContent = w.prezydent
-    ? 'Panel prezydenta'
-    : `${w.nazwa}: ${w.saldo} KCZ`;
-
+  $('tytul').textContent = w.prezydent ? 'Panel prezydenta' : `${w.nazwa}: ${w.saldo} KCZ`;
   $('skarbiec').textContent = w.saldo;
-
-  lista(
-    $('konta'),
-    w.osoby.map(o =>
-      `${o.nazwa}: ${o.saldo} KCZ` +
-      (o.dlug ? `, dług ${o.dlug} KCZ` : '')
-    )
-  );
-
-  lista(
-    $('historia'),
-    w.historia.map(h => `${h.od} → ${h.do_kogo}: ${h.ile} KCZ`)
-  );
-
+  lista($('konta'), w.osoby.map(o => `${o.nazwa}: ${o.saldo} KCZ` + (o.dlug ? `, dług ${o.dlug} KCZ` : '')));
+  lista($('historia'), w.historia.map(h => `${h.od} → ${h.do_kogo}: ${h.ile} KCZ`));
   $('wyrob').hidden = !!w.karta;
   $('mojakarta').hidden = !w.karta;
-  $('blokuj').textContent = w.zablokowana
-    ? 'Odblokuj kartę'
-    : 'Zablokuj kartę';
-
+  $('blokuj').textContent = w.zablokowana ? 'Odblokuj kartę' : 'Zablokuj kartę';
   if(w.karta) rysujKarte(w);
-
   $('moje').hidden = w.prezydent;
   $('oszcz').textContent = w.oszcz;
-
-  $('stankredytu').textContent = w.dlug
-    ? `Do spłaty: ${w.dlug} KCZ`
-    : w.wniosek
-      ? `Czekasz na decyzję prezydenta (${w.wniosek} KCZ).`
-      : 'Do 1000 KCZ, do spłaty 10% więcej.';
-
-  $('wnioski').replaceChildren(
-    ...w.osoby
-      .filter(o => o.wniosek > 0)
-      .map(o => {
-        const p = document.createElement('p');
-        p.append(`${o.nazwa}: ${o.wniosek} KCZ `);
-
-        for(const [napis,tak] of [['Zgoda',true],['Odmów',false]]){
-          const b = document.createElement('button');
-          b.textContent = napis;
-          b.onclick = () => akcja(
-            'decyzja',
-            {nazwa:o.nazwa, tak},
-            'Zapisano decyzję.'
-          );
-          p.append(b);
-        }
-
-        return p;
-      })
-  );
-
+  $('stankredytu').textContent = w.dlug ? `Do spłaty: ${w.dlug} KCZ`
+    : w.wniosek ? `Czekasz na decyzję prezydenta (${w.wniosek} KCZ).`
+    : 'Do 1000 KCZ, do spłaty 10% więcej.';
+  $('wnioski').replaceChildren(...w.osoby.filter(o => o.wniosek > 0).map(o => {
+    const p = document.createElement('p');
+    p.append(`${o.nazwa}: ${o.wniosek} KCZ `);
+    for(const [napis,tak] of [['Zgoda',true],['Odmów',false]]){
+      const b = document.createElement('button'); b.textContent = napis;
+      b.onclick = () => akcja('decyzja', {nazwa:o.nazwa, tak}, 'Zapisano decyzję.');
+      p.append(b);
+    }
+    return p;
+  }));
   const wybrany = $('do').value;
   $('do').replaceChildren(...w.osoby.map(o => new Option(o.nazwa)));
-
-  if(w.osoby.some(o => o.nazwa === wybrany)){
-    $('do').value = wybrany;
-  }
+  if(w.osoby.some(o => o.nazwa === wybrany)) $('do').value = wybrany;
 }
-
 function rysujKarte(w){
   const c = $('karta').getContext('2d');
   const g = c.createLinearGradient(0,0,856,540);
-
   g.addColorStop(0, w.zablokowana ? '#555' : '#1f5138');
   g.addColorStop(1, w.zablokowana ? '#888' : '#3d8b62');
-
-  c.fillStyle = g;
-  c.fillRect(0,0,856,540);
-
-  c.fillStyle = '#e2b53e';
-  c.fillRect(60,170,110,80);
-
+  c.fillStyle = g; c.fillRect(0,0,856,540);
+  c.fillStyle = '#e2b53e'; c.fillRect(60,170,110,80);
   c.fillStyle = '#fff';
-  c.font = 'bold 40px Georgia';
-  c.fillText('Bank Karczewic',60,90);
-
-  c.font = '28px system-ui';
-  c.fillText(w.zablokowana ? 'ZABLOKOWANA' : 'DEBETOWA',600,90);
-
-  c.font = 'bold 52px monospace';
-  c.fillText(w.karta,60,370);
-
-  c.font = '34px system-ui';
-  c.fillText(w.nazwa.toUpperCase(),60,470);
+  c.font = 'bold 40px Georgia'; c.fillText('Bank Karczewic',60,90);
+  c.font = '28px system-ui'; c.fillText(w.zablokowana ? 'ZABLOKOWANA' : 'DEBETOWA',600,90);
+  c.font = 'bold 52px monospace'; c.fillText(w.karta,60,370);
+  c.font = '34px system-ui'; c.fillText(w.nazwa.toUpperCase(),60,470);
 }
-
 async function akcja(nazwa, dane, sukces){
   komunikat('Chwila…');
   if(await bank(nazwa, dane)) komunikat(sukces);
 }
-
 $('zaloguj').onclick = async () => {
   komunikat('Logowanie…');
-
-  if(await bank('stan', {}, {
-    nazwa:$('kto').value,
-    pin:$('pin').value
-  })){
-    $('pin').value = '';
-    komunikat('');
+  if(await bank('stan', {}, {nazwa:$('kto').value, pin:$('pin').value})){
+    $('pin').value = ''; komunikat('');
   }
 };
-
 $('wyloguj').onclick = () => location.reload();
-
-$('zaloz').onclick = () => akcja(
-  'obywatel',
-  {nazwa:$('nazwa').value, pin:$('nowypin').value},
-  'Zapisano obywatela.'
-);
-
-$('drukuj').onclick = () => akcja(
-  'drukuj',
-  {ile:$('ile').value},
-  'Wydrukowano.'
-);
-
-$('wyslij').onclick = () => akcja(
-  'przelew',
-  {do:$('do').value, ile:$('kwota').value},
-  'Przelew wykonany.'
-);
-
-$('wyrob').onclick = () => akcja(
-  'karta',
-  {},
-  'Karta gotowa.'
-);
-
-$('blokuj').onclick = () => akcja(
-  'blokuj',
-  {},
-  'Zmieniono stan karty.'
-);
-
+$('zaloz').onclick = () => akcja('obywatel', {nazwa:$('nazwa').value, pin:$('nowypin').value}, 'Zapisano obywatela.');
+$('drukuj').onclick = () => akcja('drukuj', {ile:$('ile').value}, 'Wydrukowano.');
+$('wyslij').onclick = () => akcja('przelew', {do:$('do').value, ile:$('kwota').value}, 'Przelew wykonany.');
+$('wyrob').onclick = () => akcja('karta', {}, 'Karta gotowa.');
+$('blokuj').onclick = () => akcja('blokuj', {}, 'Zmieniono stan karty.');
 $('zaplac').onclick = () => {
-  akcja(
-    'platnosc',
-    {
-      karta:$('nrkarty').value,
-      pin:$('pinkarty').value,
-      ile:$('cena').value
-    },
-    'Zapłacono.'
-  );
-
+  akcja('platnosc', {karta:$('nrkarty').value, pin:$('pinkarty').value, ile:$('cena').value}, 'Zapłacono.');
   $('pinkarty').value = '';
 };
-
 $('pobierzkarte').onclick = () => {
   const a = document.createElement('a');
-  a.download = 'karta-kz.png';
-  a.href = $('karta').toDataURL('image/png');
-  a.click();
+  a.download = 'karta-kz.png'; a.href = $('karta').toDataURL('image/png'); a.click();
 };
-
-for(const id of ['wplac','wyplac']){
-  $(id).onclick = () => akcja(
-    id,
-    {ile:$('kwotaoszcz').value},
-    'Gotowe.'
-  );
-}
-
-$('wniosek').onclick = () => akcja(
-  'wniosek',
-  {ile:$('kwotakredyt').value},
-  'Wniosek wysłany.'
-);
-
-$('splac').onclick = () => akcja(
-  'splac',
-  {ile:$('kwotakredyt').value},
-  'Spłacono.'
-);
-
-$('odsetki').onclick = () => akcja(
-  'odsetki',
-  {},
-  'Doliczono odsetki.'
-);
-
+for(const id of ['wplac','wyplac'])
+  $(id).onclick = () => akcja(id, {ile:$('kwotaoszcz').value}, 'Gotowe.');
+$('wniosek').onclick = () => akcja('wniosek', {ile:$('kwotakredyt').value}, 'Wniosek wysłany.');
+$('splac').onclick = () => akcja('splac', {ile:$('kwotakredyt').value}, 'Spłacono.');
+$('odsetki').onclick = () => akcja('odsetki', {}, 'Doliczono odsetki.');
 setInterval(() => bank(), 15000);
 
 const ctx = $('c').getContext('2d');
-const kolory = {
-  10:'#2f6b4f',
-  20:'#7a3f73',
-  50:'#2d5f8a',
-  100:'#a0572b',
-  500:'#5a4a9c'
-};
-
+const kolory = {10:'#2f6b4f',20:'#7a3f73',50:'#2d5f8a',100:'#a0572b',500:'#5a4a9c'};
 function tekst(t,x,y,font,kolor){
-  ctx.font = font;
-  ctx.fillStyle = kolor;
-  ctx.fillText(t,x,y);
+  ctx.font = font; ctx.fillStyle = kolor; ctx.fillText(t,x,y);
 }
-
 function banknot(){
-  const n = $('nominal').value;
-  const k = kolory[n];
-
-  ctx.fillStyle = '#f2eedc';
-  ctx.fillRect(0,0,900,420);
-
-  ctx.strokeStyle = k;
-  ctx.lineWidth = 1;
-
+  const n = $('nominal').value, k = kolory[n];
+  ctx.fillStyle = '#f2eedc'; ctx.fillRect(0,0,900,420);
+  ctx.strokeStyle = k; ctx.lineWidth = 1;
   for(let r=20;r<190;r+=9){
-    ctx.beginPath();
-    ctx.ellipse(640,215,r,r*.75,r/60,0,Math.PI*2);
-    ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(640,215,r,r*.75,r/60,0,Math.PI*2); ctx.stroke();
   }
-
-  ctx.lineWidth = 14;
-  ctx.strokeRect(14,14,872,392);
-
+  ctx.lineWidth = 14; ctx.strokeRect(14,14,872,392);
   tekst('KARCZEWICE ZACHODNIE',45,75,'bold 38px Georgia',k);
   tekst(n,45,260,'bold 170px Georgia',k);
   tekst('KARCZY',52,315,'bold 40px Georgia',k);
-  tekst(
-    'Narodowy Bank Karczewic Zachodnich',
-    45,375,'22px system-ui',k
-  );
-
+  tekst('Narodowy Bank Karczewic Zachodnich',45,375,'22px system-ui',k);
   ctx.fillStyle = '#f2eedc';
-  ctx.beginPath();
-  ctx.arc(640,215,75,0,Math.PI*2);
-  ctx.fill();
-
+  ctx.beginPath(); ctx.arc(640,215,75,0,Math.PI*2); ctx.fill();
   tekst('KZ',588,240,'bold 72px Georgia',k);
 }
-
 $('nominal').onchange = banknot;
-
 $('pobierz').onclick = () => {
   const a = document.createElement('a');
   a.download = `karcz-${$('nominal').value}.png`;
   a.href = $('c').toDataURL('image/png');
   a.click();
 };
-
 banknot();
 </script>
 </body>
