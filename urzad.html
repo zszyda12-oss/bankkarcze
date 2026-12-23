@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Urząd Budowlany Karczewic</title>
+<style>
+:root{color-scheme:light dark}
+body{font-family:system-ui,sans-serif;max-width:720px;margin:0 auto;padding:20px}
+h1,h2{font-family:Georgia,serif}
+input,select,button,textarea{font:inherit;padding:8px;margin:0 6px 8px 0}
+textarea{width:100%;box-sizing:border-box}
+article{border:1px solid #888;border-left:8px solid #e2b53e;padding:10px;margin-bottom:10px;overflow-wrap:anywhere}
+#info{min-height:1.4em;font-weight:bold}
+</style>
+</head>
+<body>
+<h1>Urząd Budowlany Karczewic Zachodnich</h1>
+<p><a href="index.html">Przejdź do banku</a></p>
+<p id="info" role="status"></p>
+<div id="logowanie">
+  <input id="kto" placeholder="Nazwa z banku" maxlength="30">
+  <input id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN">
+  <button id="zaloguj">Zaloguj</button>
+</div>
+<div id="panel" hidden>
+  <p id="saldo"></p>
+  <button id="wyloguj">Wyloguj</button>
+  <div id="formularz">
+    <h2>Nowy wniosek</h2>
+    <select id="rodzaj" aria-label="Rodzaj">
+      <option value="Dom">Budowa domu – 50 KCZ</option>
+      <option value="Garaż">Budowa garażu – 20 KCZ</option>
+      <option value="Sklep">Budowa sklepu – 100 KCZ</option>
+      <option value="Rozbiórka">Rozbiórka – 30 KCZ</option>
+      <option value="Inne">Inne – 10 KCZ</option>
+    </select>
+    <textarea id="opis" rows="3" maxlength="300" placeholder="Co i gdzie chcesz zbudować?"></textarea>
+    <button id="zloz">Zapłać i złóż wniosek</button>
+  </div>
+  <h2>Wnioski</h2>
+  <div id="lista"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const URL_BAZY = 'https://qvulignqokeqtcbqouam.supabase.co/rest/v1/rpc/urzad';
+const KLUCZ = 'sb_publishable_ZFiM0L0JlPTTcqZTHBDPEA_OF7ugJ-7';
+let ja = null;
+const komunikat = t => $('info').textContent = t;
+
+async function urzad(akcja='stan', dane={}, kto=ja){
+  if(!kto) return false;
+  try {
+    const odp = await fetch(URL_BAZY, {method:'POST',
+      headers:{apikey:KLUCZ, 'Content-Type':'application/json'},
+      body:JSON.stringify({p_nazwa:kto.nazwa, p_pin:kto.pin, p_akcja:akcja, p_dane:dane})});
+    const w = await odp.json();
+    if(!odp.ok) throw new Error(w.message);
+    if(w.blad){ komunikat(w.blad); return false; }
+    ja = kto; pokaz(w); return true;
+  } catch(e) {
+    komunikat('Błąd połączenia z bazą: ' + e.message); return false;
+  }
+}
+function el(tag, tekst){
+  const e = document.createElement(tag); e.textContent = tekst; return e;
+}
+function pokaz(w){
+  $('logowanie').hidden = true; $('panel').hidden = false;
+  $('formularz').hidden = w.prezydent;
+  $('saldo').textContent = (w.prezydent ? 'Skarbiec: ' : 'Twoje konto: ') + w.saldo + ' KCZ';
+  $('lista').replaceChildren(...w.wnioski.map(x => {
+    const a = el('article', '');
+    a.append(el('b', `Nr ${x.id}: ${x.rodzaj} (${x.oplata} KCZ) – ${x.status}`),
+             el('p', `${x.kto}: ${x.opis}`));
+    if(w.prezydent && x.status === 'czeka'){
+      for(const [akcja,napis] of [['zgoda','Zatwierdź'],['odmowa','Odrzuć i zwróć opłatę']]){
+        const b = el('button', napis);
+        b.onclick = () => wykonaj(akcja, {id:x.id}, 'Zapisano decyzję.');
+        a.append(b);
+      }
+    }
+    return a;
+  }));
+}
+async function wykonaj(akcja, dane, sukces){
+  komunikat('Chwila…');
+  const ok = await urzad(akcja, dane);
+  if(ok) komunikat(sukces);
+  return ok;
+}
+$('zaloguj').onclick = async () => {
+  komunikat('Logowanie…');
+  if(await urzad('stan', {}, {nazwa:$('kto').value, pin:$('pin').value})){
+    $('pin').value = ''; komunikat('');
+  }
+};
+$('wyloguj').onclick = () => location.reload();
+$('zloz').onclick = async () => {
+  $('zloz').disabled = true;
+  if(await wykonaj('zloz', {rodzaj:$('rodzaj').value, opis:$('opis').value}, 'Wniosek złożony i opłacony.'))
+    $('opis').value = '';
+  $('zloz').disabled = false;
+};
+setInterval(() => urzad(), 15000);
+</script>
+</body>
+</html>
