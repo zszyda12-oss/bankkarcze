@@ -33,6 +33,13 @@ li{padding:10px 12px;border-left:5px solid #e2b53e;border-radius:8px;background:
 #karta{border-radius:20px;box-shadow:0 8px 24px #0005}
 #c{border-radius:10px}
 footer{text-align:center;opacity:.7;margin:24px 0;font-size:14px}
+#sklepy{display:none}
+#panel.sklep>#sklepy{display:block}
+#panel.sklep>:not(#tytul,#wyloguj,nav,#sklepy){display:none!important}
+.towary{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.towary article{border:1px solid var(--linia);border-radius:12px;padding:10px;overflow-wrap:anywhere}
+.ramka{aspect-ratio:4/3;max-width:320px;display:grid;place-items:center;border:6px solid #e2b53e;border-radius:10px;overflow:hidden;margin-bottom:8px}
+.ramka img{width:100%;height:100%;object-fit:contain;min-height:0}
 </style>
 </head>
 <body>
@@ -52,6 +59,8 @@ footer{text-align:center;opacity:.7;margin:24px 0;font-size:14px}
 <div id="panel" hidden>
   <h2 id="tytul"></h2>
   <button id="wyloguj">Wyloguj</button>
+  <nav><button id="tabbank">🏦 Bank</button> <button id="tabsklep">🛒 Sklepy</button></nav>
+  <div id="sklepy"></div>
 
   <div id="prezydent">
     <h2>Nowy obywatel</h2>
@@ -290,6 +299,85 @@ $('pobierz').onclick = () => {
   a.click();
 };
 banknot();
+</script>
+<script>
+(() => {
+  const el = (tag, props={}, ...dzieci) => { const e = Object.assign(document.createElement(tag), props); e.append(...dzieci); return e; };
+  const sek = $('sklepy');
+  async function sklep(akcja='stan', dane={}){
+    komunikat('Chwila…');
+    try {
+      const odp = await fetch(URL_BAZY.replace(/bank$/, 'sklep'), {method:'POST',
+        headers:{apikey:KLUCZ, 'Content-Type':'application/json'},
+        body:JSON.stringify({p_nazwa:ja.nazwa, p_pin:ja.pin, p_akcja:akcja, p_dane:dane})});
+      const w = await odp.json();
+      if(!odp.ok) throw new Error(w.message);
+      if(w.blad) return komunikat(w.blad);
+      komunikat(''); pokaz(w); bank();
+    } catch(e) { komunikat('Błąd: ' + e.message); }
+  }
+  const guzik = (napis, klik) => el('button', {textContent:napis, onclick:klik});
+  const pole = (placeholder, type='text') => el('input', {placeholder, type});
+
+  function formularz(){
+    const n = pole('Co sprzedajesz?'), c = pole('Cena (KCZ)','number'), s = pole('Ile sztuk','number');
+    const dost = pole('','checkbox'), odb = pole('','checkbox'), plik = pole('','file');
+    const ramka = el('div', {className:'ramka', textContent:'Ramka na zdjęcie'});
+    let foto = null;
+    plik.accept = 'image/*';
+    plik.onchange = () => {
+      const img = new Image();
+      img.onload = () => {
+        const skala = Math.min(1, 400 / Math.max(img.width, img.height));
+        const cv = el('canvas', {width:img.width*skala, height:img.height*skala});
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        foto = cv.toDataURL('image/jpeg', .7);
+        ramka.replaceChildren(el('img', {src:foto, alt:'Podgląd'}));
+      };
+      img.src = URL.createObjectURL(plik.files[0]);
+    };
+    return el('div', {}, el('h2', {textContent:'Dodaj towar'}), ramka, plik, el('br'), n, c, s,
+      el('label', {}, dost, ' dostawa '), el('label', {}, odb, ' odbiór w sklepie '),
+      guzik('Wystaw', () => sklep('produkt', {nazwa:n.value, cena:c.value, sztuk:s.value, dostawa:dost.checked, odbior:odb.checked, foto})));
+  }
+
+  function karta(p){
+    const k = el('article', {}, el('div', {className:'ramka'}, p.foto ? el('img', {src:p.foto, alt:p.nazwa}) : 'Brak zdjęcia'),
+      el('b', {textContent:p.nazwa}), el('p', {textContent:`${p.sklep} · ${p.cena} KCZ · zostało: ${p.sztuk}`}));
+    if(!p.moj && p.sztuk > 0){
+      const ile = pole('Sztuk','number'), adres = pole('Adres dostawy'), sposob = el('select');
+      if(p.dostawa) sposob.add(new Option('dostawa'));
+      if(p.odbior) sposob.add(new Option('odbiór'));
+      ile.value = 1; adres.maxLength = 100;
+      sposob.onchange = () => adres.hidden = sposob.value !== 'dostawa';
+      sposob.onchange();
+      k.append(ile, sposob, adres, guzik('Kup', () => sklep('kup', {id:p.id, ile:ile.value, sposob:sposob.value, adres:adres.value})));
+    }
+    if(p.moj || ja.szef) k.append(guzik('Usuń', () => sklep('usun', {id:p.id})));
+    return k;
+  }
+
+  function pokaz(w){
+    ja.szef = w.prezydent;
+    const cz = [guzik('Odśwież', () => sklep())];
+    if(w.prezydent) cz.push(el('h2', {textContent:'Firmy'}), ...w.obywatele.map(o =>
+      el('p', {}, o.nazwa + ' ', guzik(o.firma ? 'Zabierz firmę' : 'Przyznaj firmę', () => sklep('firma', {nazwa:o.nazwa})))));
+    if(w.firma){
+      const nazwa = pole('Nazwa sklepu'); nazwa.value = w.sklep || '';
+      cz.push(el('h2', {textContent:'Mój sklep'}), nazwa, guzik('Zapisz sklep', () => sklep('sklep', {sklep:nazwa.value})));
+      if(w.sklep) cz.push(formularz());
+    } else if(!w.prezydent) cz.push(el('p', {textContent:'Chcesz sprzedawać? Poproś prezydenta o przyznanie firmy.'}));
+    cz.push(el('h2', {textContent:'Towary'}), el('div', {className:'towary'}, ...w.produkty.map(karta)),
+      el('h2', {textContent:'Zamówienia'}), ...w.zamowienia.map(z => {
+        const p = el('p', {textContent:`Nr ${z.id}: ${z.towar} × ${z.ile}, ${z.suma} KCZ, ${z.sposob} ${z.adres} (${z.klient}) – ${z.status} `});
+        if(z.sprzedaje && z.status === 'nowe') p.append(guzik('Wydane', () => sklep('gotowe', {id:z.id})), guzik('Anuluj i zwróć', () => sklep('anuluj', {id:z.id})));
+        return p;
+      }));
+    sek.replaceChildren(...cz);
+  }
+  $('tabbank').onclick = () => $('panel').classList.remove('sklep');
+  $('tabsklep').onclick = () => { $('panel').classList.add('sklep'); sklep(); };
+})();
 </script>
 <footer>Narodowy Bank Karczewic Zachodnich · karcz nie jest prawdziwym pieniądzem</footer>
 </body>
