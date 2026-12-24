@@ -30,6 +30,12 @@ button{background:#1f5138;color:#fff;border:0;cursor:pointer}
   <button id="odbierz">Odbierz</button>
   <button id="rozlacz" class="czerwony">Rozłącz</button>
 </div>
+<button id="wlacz">🔔 Włącz dzwonek i powiadomienia</button>
+<details>
+  <summary>📱 Dzwonienie przy zamkniętej stronie</summary>
+  <p>Zainstaluj aplikację <b>ntfy</b>, kliknij w niej + i wpisz ten temat (nikomu go nie podawaj):</p>
+  <input id="temat" readonly>
+</details>
 <div id="lista"></div>
 <audio id="glos" autoplay></audio>
 <script>
@@ -39,6 +45,28 @@ const KLUCZ = 'sb_publishable_ZFiM0L0JlPTTcqZTHBDPEA_OF7ugJ-7';
 let ja = null, r = null; // r = obecna rozmowa
 const komunikat = t => $('info').textContent = t;
 
+let dzwiek = null, dzwonek = null, powiadomienie = null;
+function sygnalDzwieku(){
+  dzwiek ||= new AudioContext(); dzwiek.resume();
+  for(const [f,start] of [[880,0],[660,.25],[880,.5],[660,.75]]){
+    const o = dzwiek.createOscillator(), g = dzwiek.createGain();
+    o.frequency.value = f; g.gain.value = .4;
+    o.connect(g).connect(dzwiek.destination);
+    o.start(dzwiek.currentTime + start); o.stop(dzwiek.currentTime + start + .2);
+  }
+}
+function dzwon(kto){
+  cisza(); sygnalDzwieku(); dzwonek = setInterval(sygnalDzwieku, 1600);
+  try { powiadomienie = new Notification('Dzwoni ' + kto, {body:'Telefon Karczewic', requireInteraction:true});
+        powiadomienie.onclick = () => window.focus(); } catch(e) {}
+}
+function cisza(){ clearInterval(dzwonek); powiadomienie?.close(); }
+$('wlacz').onclick = async () => {
+  sygnalDzwieku();
+  try { await Notification.requestPermission(); } catch(e) {}
+  komunikat('Dzwonek włączony.');
+};
+
 async function api(akcja='stan', dane={}){
   try {
     const odp = await fetch(URL_BAZY, {method:'POST',
@@ -47,6 +75,7 @@ async function api(akcja='stan', dane={}){
     const w = await odp.json();
     if(!odp.ok) throw new Error(w.message);
     if(w.blad){ komunikat(w.blad); return false; }
+    $('temat').value = w.moj || '';
     lista(w.osoby);
     for(const s of w.sygnaly) await sygnal(s);
     return true;
@@ -60,9 +89,8 @@ function lista(osoby){
   $('lista').replaceChildren(...osoby.map(o => {
     const d = document.createElement('div'); d.className = 'osoba';
     const n = document.createElement('span'); n.textContent = (o.online ? '🟢 ' : '⚪ ') + o.nazwa;
-    const b = document.createElement('button'); b.textContent = o.online ? 'Zadzwoń' : 'Niedostępny';
-    b.disabled = !!r; if(!o.online) b.className = 'szary'; b.onclick = () => o.online ? zadzwon(o.nazwa)
-      : komunikat(o.nazwa + ' nie ma teraz otwartego telefonu (musi być zalogowany).');
+    const b = document.createElement('button'); b.textContent = 'Zadzwoń';
+    b.disabled = !!r;  b.onclick = () => zadzwon(o);
     d.append(n, b); return d;
   }));
 }
@@ -70,6 +98,7 @@ function okno(tekst, odbieranie=false){
   $('rozmowa').hidden = false; $('ktoto').textContent = tekst; $('odbierz').hidden = !odbieranie;
 }
 function zakoncz(powod){
+  cisza();
   if(r){ clearTimeout(r.czas); r.mikrofon?.getTracks().forEach(t => t.stop()); r.pc?.close(); }
   r = null; $('rozmowa').hidden = true; $('glos').srcObject = null; komunikat(powod);
 }
@@ -78,7 +107,10 @@ async function polaczenie(rozmowa){
   if(r !== rozmowa){ rozmowa.mikrofon.getTracks().forEach(t => t.stop()); throw new Error('przerwano'); }
   const pc = rozmowa.pc = new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
   rozmowa.mikrofon.getTracks().forEach(t => pc.addTrack(t, rozmowa.mikrofon));
-  pc.ontrack = e => $('glos').srcObject = e.streams[0];
+  pc.ontrack = e => {
+    try { e.receiver.jitterBufferTarget = 0; } catch(x) {}  // mniejsze opóźnienie
+    $('glos').srcObject = e.streams[0];
+  };
   pc.onconnectionstatechange = () => {
     if(pc.connectionState === 'connected'){ clearTimeout(rozmowa.czas); okno('Rozmowa: ' + rozmowa.z); }
     if(pc.connectionState === 'failed') rozlacz('Nie udało się połączyć. Spróbujcie w tej samej sieci Wi-Fi.');
@@ -89,29 +121,34 @@ async function zbierz(pc){ // czeka na komplet adresów, najwyżej 3 s
   await new Promise(ok => {
     if(pc.iceGatheringState === 'complete') return ok();
     pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && ok();
-    setTimeout(ok, 3000);
+    setTimeout(ok, 1200);
   });
   return pc.localDescription.sdp;
 }
-async function zadzwon(z){
+async function zadzwon(o){
+  const z = o.nazwa;
   const moja = r = {z, id:String(Date.now())};
   okno('Dzwonię do: ' + z);
-  moja.czas = setTimeout(() => rozlacz('Nikt nie odebrał.'), 40000);
+  moja.czas = setTimeout(() => rozlacz('Nikt nie odebrał.'), 60000);
   try {
     const pc = await polaczenie(moja);
     await pc.setLocalDescription(await pc.createOffer());
     const sdp = await zbierz(pc);
-    if(r === moja) await api('dzwoni', {do:z, sdp, rozmowa:moja.id});
+    if(r === moja && await api('dzwoni', {do:z, sdp, rozmowa:moja.id}) && !o.online && o.ntfy)
+      fetch('https://ntfy.sh', {method:'POST', body:JSON.stringify({topic:o.ntfy, priority:5,
+        title:'Telefon Karczewic', message:'Dzwoni ' + ja.nazwa + '. Dotknij i zaloguj się w ciągu minuty.',
+        click:location.origin + location.pathname})}).catch(() => komunikat('Nie udało się wysłać powiadomienia.'));
   } catch(e) { if(r === moja) rozlacz('Nie mogę zadzwonić: ' + e.name + ' – sprawdź zgodę na mikrofon.'); }
 }
 async function sygnal(s){
   if(s.typ === 'dzwoni'){
     if(r) return api('koniec', {do:s.od, rozmowa:s.rozmowa});
     r = {z:s.od, id:s.rozmowa, oferta:s.sdp};
-    r.czas = setTimeout(() => zakoncz('Nieodebrane połączenie od ' + s.od), 40000);
+    r.czas = setTimeout(() => zakoncz('Nieodebrane połączenie od ' + s.od), 60000);
     okno('Dzwoni: ' + s.od, true);
     if(parent !== window) parent.pokazTelefon?.();
     navigator.vibrate?.([400,200,400]);
+    dzwon(s.od);
   } else if(r && s.rozmowa === r.id && s.od === r.z){
     if(s.typ === 'koniec') zakoncz('Rozmowa zakończona.');
     else if(s.typ === 'odbiera') await r.pc.setRemoteDescription({type:'answer', sdp:s.sdp});
@@ -123,7 +160,7 @@ function rozlacz(powod='Rozłączono.'){
 }
 $('rozlacz').onclick = () => rozlacz();
 $('odbierz').onclick = async () => {
-  const moja = r; $('odbierz').hidden = true;
+  const moja = r; $('odbierz').hidden = true; cisza();
   try {
     const pc = await polaczenie(moja);
     await pc.setRemoteDescription({type:'offer', sdp:moja.oferta});
@@ -132,11 +169,19 @@ $('odbierz').onclick = async () => {
     if(r === moja) await api('odbiera', {do:moja.z, sdp, rozmowa:moja.id});
   } catch(e) { if(r === moja) rozlacz('Nie mogę włączyć mikrofonu.'); }
 };
-async function petla(){ await api(); setTimeout(petla, 2500); }
+let zegar = null, zajety = false;
+function petla(){
+  if(zegar) return;
+  zegar = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 1000)'])));
+  zegar.onmessage = async () => {
+    if(zajety) return;
+    zajety = true; await api(); zajety = false;
+  };
+}
 $('zaloguj').onclick = async () => {
   ja = {nazwa:$('kto').value, pin:$('pin').value};
   $('zaloguj').disabled = true; komunikat('Logowanie…');
-  if(await api()){ $('logowanie').hidden = true; $('pin').value = ''; komunikat(''); setTimeout(petla, 2500); }
+  if(await api()){ $('logowanie').hidden = true; $('pin').value = ''; komunikat(''); petla(); }
   else { ja = null; $('zaloguj').disabled = false; }
 };
 // otwarty w banku: zaloguj tym samym kontem
