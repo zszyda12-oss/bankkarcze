@@ -43,6 +43,8 @@ footer{text-align:center;opacity:.7;margin:24px 0;font-size:14px}
 #telefonik{display:none}
 #panel.tel>#telefonik{display:block}
 #panel.tel>:not(#tytul,#wyloguj,nav,#telefonik){display:none!important}
+#blikpytanie{border:3px solid #e2b53e;border-radius:12px;padding:12px;font-size:20px;margin-bottom:12px}
+#panel>#blikpytanie:not([hidden]){display:block!important}
 </style>
 </head>
 <body>
@@ -62,6 +64,8 @@ footer{text-align:center;opacity:.7;margin:24px 0;font-size:14px}
 <div id="panel" hidden>
   <h2 id="tytul"></h2>
   <button id="wyloguj">Wyloguj</button>
+  <div id="blikpytanie" hidden><p id="bliktekst"></p>
+    <button id="bliktak">Potwierdzam</button> <button id="bliknie">Odrzuć</button></div>
   <nav><button id="tabbank">🏦 Bank</button> <button id="tabsklep">🛒 Sklepy</button> <button id="tabtel">📞 Telefon</button></nav>
   <div id="telefonik"><iframe class="urzad-ramka" src="telefon.html" allow="microphone; autoplay" title="Telefon Karczewic"></iframe></div>
   <div id="sklepy"></div>
@@ -102,6 +106,13 @@ footer{text-align:center;opacity:.7;margin:24px 0;font-size:14px}
     <button id="blokuj"></button>
     <button id="pobierzkarte">Pobierz kartę PNG</button>
   </div>
+  <h2>⚡ Bliczek</h2>
+  <button id="blikgeneruj">Pokaż mój kod</button> <b id="blikkod" style="font-size:28px"></b>
+  <p>Sprzedawca: wpisz kod klienta i cenę.</p>
+  <input id="blikwpisz" inputmode="numeric" maxlength="7" placeholder="Kod Bliczka">
+  <input id="blikcena" type="number" min="1" placeholder="Cena w KCZ">
+  <button id="blikzaplac">Pobierz płatność</button>
+
   <h2>Terminal płatniczy</h2>
   <p>Jesteś sprzedawcą: klient podaje numer karty i wpisuje swój PIN.</p>
   <input id="nrkarty" placeholder="KZ-0000-0000-0000" maxlength="17">
@@ -389,6 +400,41 @@ window.dajLogin = () => ja;   // telefon w ramce korzysta z tego logowania
 window.pokazTelefon = () => { $('panel').classList.remove('sklep'); $('panel').classList.add('tel'); };
 $('tabtel').onclick = pokazTelefon;
 for(const id of ['tabbank','tabsklep']) $(id).addEventListener('click', () => $('panel').classList.remove('tel'));
+</script>
+<script>
+(() => {
+  let zajety = false, pytanie = null;
+  async function blik(akcja='stan', dane={}){
+    if(!ja) return false;
+    try {
+      const odp = await fetch(URL_BAZY.replace(/bank$/, 'bliczek'), {method:'POST',
+        headers:{apikey:KLUCZ, 'Content-Type':'application/json'},
+        body:JSON.stringify({p_nazwa:ja.nazwa, p_pin:ja.pin, p_akcja:akcja, p_dane:dane})});
+      const w = await odp.json();
+      if(!odp.ok) throw new Error(w.message);
+      if(w.blad){ komunikat(w.blad); return false; }
+      if(akcja !== 'zadaj') pokaz_(w);
+      return true;
+    } catch(e) { komunikat('Błąd Bliczka: ' + e.message); return false; }
+  }
+  function pokaz_(w){
+    pytanie = w.sklep ? w.kod : null;
+    $('blikkod').textContent = w.kod ? `${w.kod.slice(0,3)} ${w.kod.slice(3)} (${w.sekundy} s)` : '';
+    $('blikpytanie').hidden = !w.sklep;
+    $('bliktekst').textContent = w.sklep ? `${w.sklep} prosi o ${w.kwota} KCZ. Płacisz?` : '';
+  }
+  $('blikgeneruj').onclick = () => blik('kod');
+  $('blikzaplac').onclick = async () => {
+    if(await blik('zadaj', {kod:$('blikwpisz').value.replace(/\s/g,''), ile:$('blikcena').value}))
+      komunikat('Wysłano. Klient musi potwierdzić u siebie.');
+  };
+  $('bliktak').onclick = async () => { if(await blik('potwierdz', {kod:pytanie})){ komunikat('Zapłacono Bliczkiem.'); bank(); } };
+  $('bliknie').onclick = () => blik('odrzuc', {kod:pytanie});
+  setInterval(async () => {
+    if(!ja || zajety) return;
+    zajety = true; await blik(); zajety = false;
+  }, 2000);
+})();
 </script>
 </body>
 </html>
