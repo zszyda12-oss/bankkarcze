@@ -40,6 +40,9 @@ footer{text-align:center;opacity:.7;margin:24px 0;font-size:14px}
 .towary article{border:1px solid var(--linia);border-radius:12px;padding:10px;overflow-wrap:anywhere}
 .ramka{aspect-ratio:4/3;max-width:320px;display:grid;place-items:center;border:6px solid #e2b53e;border-radius:10px;overflow:hidden;margin-bottom:8px}
 .ramka img{width:100%;height:100%;object-fit:contain;min-height:0}
+#telefonik{display:none}
+#panel.tel>#telefonik{display:block}
+#panel.tel>:not(#tytul,#wyloguj,nav,#telefonik){display:none!important}
 </style>
 </head>
 <body>
@@ -59,7 +62,8 @@ footer{text-align:center;opacity:.7;margin:24px 0;font-size:14px}
 <div id="panel" hidden>
   <h2 id="tytul"></h2>
   <button id="wyloguj">Wyloguj</button>
-  <nav><button id="tabbank">🏦 Bank</button> <button id="tabsklep">🛒 Sklepy</button></nav>
+  <nav><button id="tabbank">🏦 Bank</button> <button id="tabsklep">🛒 Sklepy</button> <button id="tabtel">📞 Telefon</button></nav>
+  <div id="telefonik"><iframe class="urzad-ramka" src="telefon.html" allow="microphone; autoplay" title="Telefon Karczewic"></iframe></div>
   <div id="sklepy"></div>
 
   <div id="prezydent">
@@ -380,5 +384,11 @@ banknot();
 })();
 </script>
 <footer>Narodowy Bank Karczewic Zachodnich · karcz nie jest prawdziwym pieniądzem</footer>
+<script>
+window.dajLogin = () => ja;   // telefon w ramce korzysta z tego logowania
+window.pokazTelefon = () => { $('panel').classList.remove('sklep'); $('panel').classList.add('tel'); };
+$('tabtel').onclick = pokazTelefon;
+for(const id of ['tabbank','tabsklep']) $(id).addEventListener('click', () => $('panel').classList.remove('tel'));
+</script>
 </body>
 </html>
