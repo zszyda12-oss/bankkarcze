@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Telefon Karczewic</title>
+<style>
+:root{color-scheme:light dark}
+body{font-family:system-ui,sans-serif;max-width:520px;margin:0 auto;padding:16px}
+h1{font-family:Georgia,serif;background:#1f5138;color:#fff;padding:16px;border-radius:14px;border-bottom:6px solid #e2b53e}
+input,button{font:inherit;padding:10px;margin:0 6px 8px 0;border-radius:10px}
+button{background:#1f5138;color:#fff;border:0;cursor:pointer}
+.czerwony{background:#a52a22}
+.osoba{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #888;padding:6px 0}
+#rozmowa{border:3px solid #e2b53e;border-radius:14px;padding:14px;margin-bottom:12px;text-align:center}
+#info{min-height:1.4em;font-weight:bold}
+</style>
+</head>
+<body>
+<h1>📞 Telefon Karczewic</h1>
+<p id="info" role="status"></p>
+<div id="logowanie">
+  <input id="kto" placeholder="Nazwa z banku" maxlength="30">
+  <input id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN">
+  <button id="zaloguj">Zaloguj</button>
+</div>
+<div id="rozmowa" hidden>
+  <h2 id="ktoto"></h2>
+  <button id="odbierz">Odbierz</button>
+  <button id="rozlacz" class="czerwony">Rozłącz</button>
+</div>
+<div id="lista"></div>
+<audio id="glos" autoplay></audio>
+<script>
+const $ = id => document.getElementById(id);
+const URL_BAZY = 'https://qvulignqokeqtcbqouam.supabase.co/rest/v1/rpc/telefon';
+const KLUCZ = 'sb_publishable_ZFiM0L0JlPTTcqZTHBDPEA_OF7ugJ-7';
+let ja = null, r = null; // r = obecna rozmowa
+const komunikat = t => $('info').textContent = t;
+
+async function api(akcja='stan', dane={}){
+  try {
+    const odp = await fetch(URL_BAZY, {method:'POST',
+      headers:{apikey:KLUCZ, 'Content-Type':'application/json'},
+      body:JSON.stringify({p_nazwa:ja.nazwa, p_pin:ja.pin, p_akcja:akcja, p_dane:dane})});
+    const w = await odp.json();
+    if(!odp.ok) throw new Error(w.message);
+    if(w.blad){ komunikat(w.blad); return false; }
+    lista(w.osoby);
+    for(const s of w.sygnaly) await sygnal(s);
+    return true;
+  } catch(e) { komunikat('Błąd: ' + e.message); return false; }
+}
+function lista(osoby){
+  $('lista').replaceChildren(...osoby.map(o => {
+    const d = document.createElement('div'); d.className = 'osoba';
+    const n = document.createElement('span'); n.textContent = (o.online ? '🟢 ' : '⚪ ') + o.nazwa;
+    const b = document.createElement('button'); b.textContent = 'Zadzwoń';
+    b.disabled = !o.online || !!r; b.onclick = () => zadzwon(o.nazwa);
+    d.append(n, b); return d;
+  }));
+}
+function okno(tekst, odbieranie=false){
+  $('rozmowa').hidden = false; $('ktoto').textContent = tekst; $('odbierz').hidden = !odbieranie;
+}
+function zakoncz(powod){
+  if(r){ clearTimeout(r.czas); r.mikrofon?.getTracks().forEach(t => t.stop()); r.pc?.close(); }
+  r = null; $('rozmowa').hidden = true; $('glos').srcObject = null; komunikat(powod);
+}
+async function polaczenie(rozmowa){
+  rozmowa.mikrofon = await navigator.mediaDevices.getUserMedia({audio:true});
+  if(r !== rozmowa){ rozmowa.mikrofon.getTracks().forEach(t => t.stop()); throw new Error('przerwano'); }
+  const pc = rozmowa.pc = new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+  rozmowa.mikrofon.getTracks().forEach(t => pc.addTrack(t, rozmowa.mikrofon));
+  pc.ontrack = e => $('glos').srcObject = e.streams[0];
+  pc.onconnectionstatechange = () => {
+    if(pc.connectionState === 'connected'){ clearTimeout(rozmowa.czas); okno('Rozmowa: ' + rozmowa.z); }
+    if(pc.connectionState === 'failed') rozlacz('Nie udało się połączyć. Spróbujcie w tej samej sieci Wi-Fi.');
+  };
+  return pc;
+}
+async function zbierz(pc){ // czeka na komplet adresów, najwyżej 3 s
+  await new Promise(ok => {
+    if(pc.iceGatheringState === 'complete') return ok();
+    pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && ok();
+    setTimeout(ok, 3000);
+  });
+  return pc.localDescription.sdp;
+}
+async function zadzwon(z){
+  const moja = r = {z, id:String(Date.now())};
+  okno('Dzwonię do: ' + z);
+  moja.czas = setTimeout(() => rozlacz('Nikt nie odebrał.'), 40000);
+  try {
+    const pc = await polaczenie(moja);
+    await pc.setLocalDescription(await pc.createOffer());
+    const sdp = await zbierz(pc);
+    if(r === moja) await api('dzwoni', {do:z, sdp, rozmowa:moja.id});
+  } catch(e) { if(r === moja) rozlacz('Nie mogę włączyć mikrofonu lub zadzwonić.'); }
+}
+async function sygnal(s){
+  if(s.typ === 'dzwoni'){
+    if(r) return api('koniec', {do:s.od, rozmowa:s.rozmowa});
+    r = {z:s.od, id:s.rozmowa, oferta:s.sdp};
+    r.czas = setTimeout(() => zakoncz('Nieodebrane połączenie od ' + s.od), 40000);
+    okno('Dzwoni: ' + s.od, true);
+    navigator.vibrate?.([400,200,400]);
+  } else if(r && s.rozmowa === r.id && s.od === r.z){
+    if(s.typ === 'koniec') zakoncz('Rozmowa zakończona.');
+    else if(s.typ === 'odbiera') await r.pc.setRemoteDescription({type:'answer', sdp:s.sdp});
+  }
+}
+function rozlacz(powod='Rozłączono.'){
+  if(!r) return;
+  const {z, id} = r; zakoncz(powod); api('koniec', {do:z, rozmowa:id});
+}
+$('rozlacz').onclick = () => rozlacz();
+$('odbierz').onclick = async () => {
+  const moja = r; $('odbierz').hidden = true;
+  try {
+    const pc = await polaczenie(moja);
+    await pc.setRemoteDescription({type:'offer', sdp:moja.oferta});
+    await pc.setLocalDescription(await pc.createAnswer());
+    const sdp = await zbierz(pc);
+    if(r === moja) await api('odbiera', {do:moja.z, sdp, rozmowa:moja.id});
+  } catch(e) { if(r === moja) rozlacz('Nie mogę włączyć mikrofonu.'); }
+};
+async function petla(){ await api(); setTimeout(petla, 2500); }
+$('zaloguj').onclick = async () => {
+  ja = {nazwa:$('kto').value, pin:$('pin').value};
+  $('zaloguj').disabled = true; komunikat('Logowanie…');
+  if(await api()){ $('logowanie').hidden = true; $('pin').value = ''; komunikat(''); setTimeout(petla, 2500); }
+  else { ja = null; $('zaloguj').disabled = false; }
+};
+</script>
+</body>
+</html>
