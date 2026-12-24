@@ -35,6 +35,7 @@ button{background:#1f5138;color:#fff;border:0;cursor:pointer}
   <summary>📱 Dzwonienie przy zamkniętej stronie</summary>
   <p>Zainstaluj aplikację <b>ntfy</b>, kliknij w niej + i wpisz ten temat (nikomu go nie podawaj):</p>
   <input id="temat" readonly>
+  <button id="test">Wyślij testowe powiadomienie do mnie</button>
 </details>
 <div id="lista"></div>
 <audio id="glos" autoplay></audio>
@@ -125,6 +126,14 @@ async function zbierz(pc){ // czeka na komplet adresów, najwyżej 3 s
   });
   return pc.localDescription.sdp;
 }
+async function powiadom(temat, tekst){
+  try {
+    const odp = await fetch('https://ntfy.sh', {method:'POST', body:JSON.stringify({topic:temat,
+      priority:5, title:'Telefon Karczewic', message:tekst, click:location.origin + location.pathname})});
+    if(!odp.ok) throw new Error('kod ' + odp.status);
+    return true;
+  } catch(e) { komunikat('Nie udało się wysłać powiadomienia: ' + e.message); return false; }
+}
 async function zadzwon(o){
   const z = o.nazwa;
   const moja = r = {z, id:String(Date.now())};
@@ -134,10 +143,8 @@ async function zadzwon(o){
     const pc = await polaczenie(moja);
     await pc.setLocalDescription(await pc.createOffer());
     const sdp = await zbierz(pc);
-    if(r === moja && await api('dzwoni', {do:z, sdp, rozmowa:moja.id}) && !o.online && o.ntfy)
-      fetch('https://ntfy.sh', {method:'POST', body:JSON.stringify({topic:o.ntfy, priority:5,
-        title:'Telefon Karczewic', message:'Dzwoni ' + ja.nazwa + '. Dotknij i zaloguj się w ciągu minuty.',
-        click:location.origin + location.pathname})}).catch(() => komunikat('Nie udało się wysłać powiadomienia.'));
+    if(r === moja && await api('dzwoni', {do:z, sdp, rozmowa:moja.id}) && o.ntfy)
+      powiadom(o.ntfy, 'Dzwoni ' + ja.nazwa + '. Dotknij i zaloguj się w ciągu minuty.');
   } catch(e) { if(r === moja) rozlacz('Nie mogę zadzwonić: ' + e.name + ' – sprawdź zgodę na mikrofon.'); }
 }
 async function sygnal(s){
@@ -158,6 +165,10 @@ function rozlacz(powod='Rozłączono.'){
   if(!r) return;
   const {z, id} = r; zakoncz(powod); api('koniec', {do:z, rozmowa:id});
 }
+$('test').onclick = async () => {
+  if($('temat').value && await powiadom($('temat').value, 'Test – działa!')) komunikat('Test wysłany.');
+  else if(!$('temat').value) komunikat('Brak tematu: uruchom telefon2.sql i zaloguj się ponownie.');
+};
 $('rozlacz').onclick = () => rozlacz();
 $('odbierz').onclick = async () => {
   const moja = r; $('odbierz').hidden = true; cisza();
