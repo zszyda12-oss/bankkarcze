@@ -104,6 +104,7 @@ async function sygnal(s){
     r = {z:s.od, id:s.rozmowa, oferta:s.sdp};
     r.czas = setTimeout(() => zakoncz('Nieodebrane połączenie od ' + s.od), 40000);
     okno('Dzwoni: ' + s.od, true);
+    if(parent !== window) parent.pokazTelefon?.();
     navigator.vibrate?.([400,200,400]);
   } else if(r && s.rozmowa === r.id && s.od === r.z){
     if(s.typ === 'koniec') zakoncz('Rozmowa zakończona.');
@@ -132,6 +133,16 @@ $('zaloguj').onclick = async () => {
   if(await api()){ $('logowanie').hidden = true; $('pin').value = ''; komunikat(''); setTimeout(petla, 2500); }
   else { ja = null; $('zaloguj').disabled = false; }
 };
+// otwarty w banku: zaloguj tym samym kontem
+if(parent !== window){
+  $('logowanie').hidden = true;
+  const czekaj = setInterval(async () => {
+    const dane = parent.dajLogin?.();
+    if(!dane) return;
+    clearInterval(czekaj); ja = dane;
+    await api(); petla();
+  }, 1000);
+}
 </script>
 </body>
 </html>
